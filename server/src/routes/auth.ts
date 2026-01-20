@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import * as jwt from 'jsonwebtoken';
+import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma.js';
@@ -82,11 +82,10 @@ router.post('/register', async (req, res, next) => {
     });
     console.log('User created:', user.id);
 
-    // @ts-ignore - jwt.sign has typing issues with string options
     const token = jwt.sign(
       { userId: user.id, email: user.email },
       JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
+      { expiresIn: JWT_EXPIRES_IN } as jwt.SignOptions
     );
 
     const expiresAt = new Date();
@@ -143,11 +142,10 @@ router.post('/login', async (req, res, next) => {
       throw new AppError(403, 'Account is inactive');
     }
 
-    // @ts-ignore - jwt.sign has typing issues with string options
     const token = jwt.sign(
       { userId: user.id, email: user.email },
       JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
+      { expiresIn: JWT_EXPIRES_IN } as jwt.SignOptions
     );
 
     const expiresAt = new Date();
@@ -161,6 +159,9 @@ router.post('/login', async (req, res, next) => {
       },
     });
 
+    // Check if user is admin
+    const isAdmin = user.email === 'admin@admin.com';
+
     res.json({
       token,
       user: {
@@ -169,6 +170,7 @@ router.post('/login', async (req, res, next) => {
         name: user.name,
         role: user.role,
         merchantId: user.merchantId,
+        isAdmin,
         merchant: user.merchant ? {
           id: user.merchant.id,
           companyName: user.merchant.companyName,
@@ -244,11 +246,10 @@ router.post('/refresh', authenticate, async (req: AuthRequest, res, next) => {
     await prisma.session.delete({ where: { token: oldToken } }).catch(() => { });
 
     // Create new token
-    // @ts-ignore
     const newToken = jwt.sign(
       { userId: req.user!.id, email: req.user!.email },
       JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
+      { expiresIn: JWT_EXPIRES_IN } as jwt.SignOptions
     );
 
     const expiresAt = new Date();
@@ -348,6 +349,44 @@ router.post('/reset-password', async (req, res, next) => {
     ]);
 
     res.json({ message: 'Password reset successful. Please login with your new password.' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Seed admin user endpoint
+router.post('/seed-admin', async (req, res, next) => {
+  try {
+    const adminEmail = 'admin@admin.com';
+    const adminPassword = 'nthspacesolutions';
+
+    // Check if admin already exists
+    const existing = await prisma.user.findUnique({
+      where: { email: adminEmail },
+    });
+
+    if (existing) {
+      return res.json({ message: 'Admin user already exists', email: adminEmail });
+    }
+
+    const passwordHash = await bcrypt.hash(adminPassword, 10);
+
+    const admin = await prisma.user.create({
+      data: {
+        email: adminEmail,
+        phone: '0000000000',
+        name: 'System Admin',
+        passwordHash,
+        role: 'ADMIN',
+        isActive: true,
+      },
+    });
+
+    res.json({
+      message: 'Admin user created successfully',
+      email: adminEmail,
+      userId: admin.id
+    });
   } catch (error) {
     next(error);
   }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, Outlet } from "react-router-dom";
+import { Link, useLocation, useNavigate, Outlet } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth";
 import {
   Package,
   BarChart3,
@@ -41,11 +42,25 @@ import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 
 const DashboardLayout = () => {
+  const navigate = useNavigate();
+  const { logout, user } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [rechargeDialogOpen, setRechargeDialogOpen] = useState(false);
   const [rechargeAmount, setRechargeAmount] = useState("");
   const [showB2BOnboarding, setShowB2BOnboarding] = useState(false);
   const location = useLocation();
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      toast.success("Logged out successfully");
+      navigate("/login", { replace: true });
+    } catch (error: any) {
+      const message = error?.message || "Failed to logout";
+      toast.error(message);
+    }
+  };
 
   // Read user profile metadata from localStorage
   const storedProfile =
@@ -362,21 +377,37 @@ const DashboardLayout = () => {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-gray-900 truncate">
-                  John Doe
+                  {user?.name || "User"}
                 </p>
-                <p className="text-xs text-gray-500 truncate">Admin</p>
+                <p className="text-xs text-gray-500 truncate">{user?.role || "User"}</p>
               </div>
             </div>
             <Button
               variant="ghost"
               className="w-full justify-start text-gray-700 hover:text-gray-900 hover:bg-gray-50 rounded-lg"
-              asChild
+              onClick={() => setLogoutDialogOpen(true)}
             >
-              <Link to="/">
-                <LogOut className="w-4 h-4 mr-2" />
-                Logout
-              </Link>
+              <LogOut className="w-4 h-4 mr-2" />
+              Logout
             </Button>
+            
+            {/* Logout confirmation dialog */}
+            <AlertDialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Logout</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Are you sure you want to logout?
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleLogout}>
+                    Logout
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </div>
       </aside>

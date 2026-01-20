@@ -27,6 +27,19 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   AlertCircle,
   CheckCircle2,
   MapPin,
@@ -35,8 +48,13 @@ import {
   Search,
   Truck,
   Plus,
+  MoreHorizontal,
+  Send,
+  FileText,
+  XCircle,
+  Building,
 } from "lucide-react";
-import { ordersApi } from "@/lib/api";
+import { ordersApi, warehousesApi } from "@/lib/api";
 
 type Order = {
   id: string;
@@ -51,6 +69,17 @@ type Order = {
   createdAt: string;
   paymentMode?: string;
   codAmount?: number | null;
+  warehouse?: {
+    id: string;
+    name: string;
+  } | null;
+};
+
+type Warehouse = {
+  id: string;
+  name: string;
+  city: string;
+  phone: string;
 };
 
 const statusBadgeVariant = (status: string) => {
@@ -68,10 +97,10 @@ const statusBadgeVariant = (status: string) => {
 const formatStatus = (status: string) => {
   return status
     ? status
-        .toLowerCase()
-        .split("_")
-        .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-        .join(" ")
+      .toLowerCase()
+      .split("_")
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join(" ")
     : "-";
 };
 
@@ -79,57 +108,97 @@ const Orders = () => {
   const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [shippingOrderId, setShippingOrderId] = useState<string | null>(null);
+
+  // Assign pickup location state
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [showPickupModal, setShowPickupModal] = useState(false);
+  const [selectedOrderForPickup, setSelectedOrderForPickup] = useState<Order | null>(null);
+  const [isAssigning, setIsAssigning] = useState(false);
 
   const loadOrders = async () => {
     try {
       setIsLoading(true);
-      // Fetch orders from Swiftora database
-      const response = await fetch('/api/orders/delhivery/sync', {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('auth_token')}`,
-          'Content-Type': 'application/json',
-        },
+
+      const response = await ordersApi.list({
+        status: statusFilter !== 'all' ? statusFilter : '',
+        page: 1,
+        limit: 100,
       });
-      const data = await response.json();
-      setOrders(data.orders || []);
+      setOrders(response.data.orders || []);
     } catch (error: any) {
-      const message = error?.message || "Failed to load orders";
+      const message = error?.response?.data?.error || error?.message || "Failed to load orders";
       toast.error(message);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const syncOrdersFromDelhivery = async () => {
+  const loadWarehouses = async () => {
     try {
-      setIsSyncing(true);
-      const response = await fetch('/api/orders/delhivery/sync-now', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('auth_token')}`,
-          'Content-Type': 'application/json',
-        },
-      });
-      const data = await response.json();
-      
-      if (response.ok) {
-        toast.success(`Synced ${data.synced} orders from Delhivery`);
-        loadOrders(); // Reload the list
+      const response = await warehousesApi.list();
+      setWarehouses(response.data || []);
+    } catch (error) {
+      console.error("Failed to load warehouses:", error);
+    }
+  };
+
+  const openPickupModal = (order: Order) => {
+    setSelectedOrderForPickup(order);
+    setShowPickupModal(true);
+    if (warehouses.length === 0) {
+      loadWarehouses();
+    }
+  };
+
+  const handleAssignPickup = async (warehouseId: string) => {
+    if (!selectedOrderForPickup) return;
+
+    try {
+      setIsAssigning(true);
+      const response = await ordersApi.assignPickupLocation(selectedOrderForPickup.id, warehouseId);
+
+      if (response.data.success) {
+        toast.success(response.data.message || "Pickup location assigned!");
+        setShowPickupModal(false);
+        setSelectedOrderForPickup(null);
+        loadOrders();
       } else {
-        toast.error(data.error || 'Sync failed');
+        toast.error(response.data.error || "Failed to assign pickup location");
       }
     } catch (error: any) {
-      toast.error('Failed to sync orders');
+      const message = error?.response?.data?.error || error?.message || "Failed to assign";
+      toast.error(message);
     } finally {
-      setIsSyncing(false);
+      setIsAssigning(false);
+    }
+  };
+
+  const handleShipToDelhivery = async (orderId: string) => {
+    try {
+      setShippingOrderId(orderId);
+      const response = await ordersApi.shipToDelhivery(orderId);
+
+      if (response.data.success) {
+        toast.success(`Shipped! AWB: ${response.data.awbNumber}`);
+        // Reload orders to show updated AWB
+        loadOrders();
+      } else {
+        toast.error(response.data.error || "Failed to ship order");
+      }
+    } catch (error: any) {
+      const message = error?.response?.data?.error || error?.message || "Failed to ship order";
+      toast.error(message);
+    } finally {
+      setShippingOrderId(null);
     }
   };
 
   useEffect(() => {
     loadOrders();
+    loadWarehouses();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter]);
 
@@ -156,19 +225,15 @@ const Orders = () => {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Orders</h1>
           <p className="text-muted-foreground">
-            Live orders from your Swiftora account (Delhivery-backed).
+            Manage your orders and create shipments with Delhivery.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Button variant="outline" className="gap-2" onClick={syncOrdersFromDelhivery} disabled={isSyncing}>
-            <RefreshCw className="w-4 h-4" />
-            {isSyncing ? "Syncing..." : "Sync Delhivery"}
-          </Button>
           <Button variant="outline" className="gap-2" onClick={loadOrders} disabled={isLoading}>
             <RefreshCw className="w-4 h-4" />
             Refresh
           </Button>
-          <Button className="gap-2" onClick={() => navigate("/dashboard/orders/new")}> 
+          <Button className="gap-2" onClick={() => navigate("/dashboard/orders/new")}>
             <Plus className="w-4 h-4" />
             Create Order
           </Button>
@@ -269,19 +334,20 @@ const Orders = () => {
                 <TableHead>AWB</TableHead>
                 <TableHead>COD</TableHead>
                 <TableHead className="text-right">Created</TableHead>
+                <TableHead className="w-[100px]">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                     Loading orders...
                   </TableCell>
                 </TableRow>
               )}
               {!isLoading && filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                     No orders found. Create your first order.
                   </TableCell>
                 </TableRow>
@@ -320,14 +386,108 @@ const Orders = () => {
                         ? new Date(order.createdAt).toLocaleString()
                         : "-"}
                     </TableCell>
+                    <TableCell>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon">
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {!order.awbNumber && (
+                            <DropdownMenuItem
+                              onClick={() => openPickupModal(order)}
+                              className="gap-2"
+                            >
+                              <Building className="h-4 w-4" />
+                              Assign Pickup Location
+                            </DropdownMenuItem>
+                          )}
+                          {!order.awbNumber && (
+                            <DropdownMenuItem
+                              onClick={() => handleShipToDelhivery(order.id)}
+                              disabled={shippingOrderId === order.id}
+                              className="gap-2 text-blue-600"
+                            >
+                              <Send className="h-4 w-4" />
+                              {shippingOrderId === order.id ? "Shipping..." : "Ship to Delhivery"}
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem className="gap-2">
+                            <FileText className="h-4 w-4" />
+                            View Details
+                          </DropdownMenuItem>
+                          {order.awbNumber && (
+                            <DropdownMenuItem className="gap-2">
+                              <Truck className="h-4 w-4" />
+                              Track Shipment
+                            </DropdownMenuItem>
+                          )}
+                          {!order.awbNumber && order.status === "PENDING" && (
+                            <DropdownMenuItem className="gap-2 text-red-600">
+                              <XCircle className="h-4 w-4" />
+                              Cancel Order
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
                   </TableRow>
                 ))}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      {/* Assign Pickup Location Modal */}
+      <Dialog open={showPickupModal} onOpenChange={setShowPickupModal}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Assign Pickup Location</DialogTitle>
+            <DialogDescription>
+              Select where this order will be picked up from
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-4">
+            {selectedOrderForPickup && (
+              <p className="text-sm text-muted-foreground mb-4">
+                Order: <span className="font-medium">{selectedOrderForPickup.orderNumber}</span>
+              </p>
+            )}
+
+            {warehouses.length === 0 ? (
+              <div className="text-center py-6">
+                <Building className="h-12 w-12 mx-auto text-muted-foreground mb-3" />
+                <p className="text-muted-foreground mb-4">No pickup locations found</p>
+                <Button onClick={() => navigate("/dashboard/settings")}>
+                  Create Pickup Location
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {warehouses.map((wh) => (
+                  <button
+                    key={wh.id}
+                    onClick={() => handleAssignPickup(wh.id)}
+                    disabled={isAssigning}
+                    className="w-full p-4 text-left rounded-lg border hover:bg-muted/50 transition-colors flex items-center justify-between group"
+                  >
+                    <div>
+                      <p className="font-medium">{wh.name}</p>
+                      <p className="text-sm text-muted-foreground">{wh.city} • {wh.phone}</p>
+                    </div>
+                    <CheckCircle2 className="h-5 w-5 text-green-600 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
 
 export default Orders;
+

@@ -8,6 +8,7 @@ interface User {
   name: string;
   role: string;
   merchantId?: string;
+  isAdmin?: boolean;
   merchant?: {
     id: string;
     companyName: string;

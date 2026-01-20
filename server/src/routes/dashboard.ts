@@ -9,8 +9,35 @@ router.use(authenticate);
 // Dashboard overview
 router.get('/overview', async (req: AuthRequest, res, next) => {
   try {
-    const merchantId = req.user!.merchantId!;
-    
+    const merchantId = req.user?.merchantId;
+
+    // If no merchantId, return empty stats
+    if (!merchantId) {
+      return res.json({
+        stats: {
+          totalOrders: 0,
+          todayOrders: 0,
+          activeOrders: 0,
+          deliveredOrders: 0,
+          rtoOrders: 0,
+          totalPickups: 0,
+          pendingPickups: 0,
+          walletBalance: 0,
+          creditLimit: 0,
+        },
+        recentOrders: [],
+        upcomingPickups: [],
+        // Frontend expects these at root level too
+        totalOrders: 0,
+        todayOrders: 0,
+        activeOrders: 0,
+        deliveredOrders: 0,
+        rtoOrders: 0,
+        totalPickups: 0,
+        pendingPickups: 0,
+      });
+    }
+
     // Today's date range
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -23,6 +50,8 @@ router.get('/overview', async (req: AuthRequest, res, next) => {
       todayOrders,
       activeOrders,
       deliveredOrders,
+      rtoOrders,
+      totalPickups,
       pendingPickups,
       merchant,
     ] = await Promise.all([
@@ -44,6 +73,15 @@ router.get('/overview', async (req: AuthRequest, res, next) => {
           merchantId,
           status: 'DELIVERED',
         },
+      }),
+      prisma.order.count({
+        where: {
+          merchantId,
+          status: { in: ['RTO', 'RTO_DELIVERED'] },
+        },
+      }),
+      prisma.pickup.count({
+        where: { merchantId },
       }),
       prisma.pickup.count({
         where: {
@@ -92,10 +130,20 @@ router.get('/overview', async (req: AuthRequest, res, next) => {
         todayOrders,
         activeOrders,
         deliveredOrders,
+        rtoOrders,
+        totalPickups,
         pendingPickups,
         walletBalance: merchant?.walletBalance || 0,
         creditLimit: merchant?.creditLimit || 0,
       },
+      // Also include at root level for frontend compatibility
+      totalOrders,
+      todayOrders,
+      activeOrders,
+      deliveredOrders,
+      rtoOrders,
+      totalPickups,
+      pendingPickups,
       recentOrders,
       upcomingPickups,
     });
@@ -107,8 +155,20 @@ router.get('/overview', async (req: AuthRequest, res, next) => {
 // Analytics data
 router.get('/analytics', async (req: AuthRequest, res, next) => {
   try {
-    const merchantId = req.user!.merchantId!;
+    const merchantId = req.user?.merchantId;
     const { period = '7d' } = req.query;
+
+    // If no merchantId, return empty analytics
+    if (!merchantId) {
+      return res.json({
+        ordersByDate: {},
+        deliveredByDate: {},
+        revenueByDate: {},
+        statusCounts: {},
+        orderTrends: [],
+        total: 0,
+      });
+    }
 
     let startDate = new Date();
     switch (period) {
@@ -143,14 +203,24 @@ router.get('/analytics', async (req: AuthRequest, res, next) => {
     const ordersByDate: Record<string, number> = {};
     const deliveredByDate: Record<string, number> = {};
     const revenueByDate: Record<string, number> = {};
+    const inTransitByDate: Record<string, number> = {};
+    const rtoByDate: Record<string, number> = {};
 
     orders.forEach(order => {
       const date = order.createdAt.toISOString().split('T')[0];
       ordersByDate[date] = (ordersByDate[date] || 0) + 1;
-      
+
       if (order.status === 'DELIVERED') {
         deliveredByDate[date] = (deliveredByDate[date] || 0) + 1;
         revenueByDate[date] = (revenueByDate[date] || 0) + (Number(order.codAmount) || 0);
+      }
+
+      if (['IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(order.status)) {
+        inTransitByDate[date] = (inTransitByDate[date] || 0) + 1;
+      }
+
+      if (['RTO', 'RTO_DELIVERED'].includes(order.status)) {
+        rtoByDate[date] = (rtoByDate[date] || 0) + 1;
       }
     });
 
@@ -160,11 +230,23 @@ router.get('/analytics', async (req: AuthRequest, res, next) => {
       statusCounts[order.status] = (statusCounts[order.status] || 0) + 1;
     });
 
+    // Create orderTrends array for the frontend chart
+    const dates = Object.keys(ordersByDate).sort();
+    const orderTrends = dates.map(date => ({
+      date,
+      totalOrders: ordersByDate[date] || 0,
+      delivered: deliveredByDate[date] || 0,
+      inTransit: inTransitByDate[date] || 0,
+      rto: rtoByDate[date] || 0,
+      revenue: revenueByDate[date] || 0,
+    }));
+
     res.json({
       ordersByDate,
       deliveredByDate,
       revenueByDate,
       statusCounts,
+      orderTrends,
       total: orders.length,
     });
   } catch (error) {

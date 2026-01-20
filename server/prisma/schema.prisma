@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-1.0.x", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
@@ -98,6 +99,7 @@ model Merchant {
   warehouses        Warehouse[]
   invoices          Invoice[]
   walletTransactions WalletTransaction[]
+  rateCaches        RateCache[]
   
   @@index([email])
 }
@@ -399,6 +401,9 @@ model ServiceabilityCache {
 
 model RateCache {
   id                String   @id @default(cuid())
+  merchantId        String
+  merchant          Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  
   originPincode     String
   destinationPincode String
   weight            Decimal  @db.Decimal(8, 2)
@@ -410,6 +415,6 @@ model RateCache {
   expiresAt         DateTime
   createdAt         DateTime @default(now())
   
-  @@unique([originPincode, destinationPincode, weight, paymentMode, courierName])
+  @@unique([merchantId, originPincode, destinationPincode, weight, paymentMode, courierName])
   @@index([expiresAt])
 }

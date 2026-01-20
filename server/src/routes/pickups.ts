@@ -23,15 +23,20 @@ const CreatePickupSchema = z.object({
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const { status, startDate, endDate } = req.query;
-    
+
+    // Handle users without merchantId
+    if (!req.user?.merchantId) {
+      return res.json({ pickups: [] });
+    }
+
     const where: any = {
-      merchantId: req.user!.merchantId,
+      merchantId: req.user.merchantId,
     };
-    
+
     if (status) {
       where.status = status;
     }
-    
+
     if (startDate || endDate) {
       where.scheduledDate = {};
       if (startDate) where.scheduledDate.gte = new Date(startDate as string);
@@ -93,7 +98,7 @@ router.get('/:id', async (req: AuthRequest, res, next) => {
 router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const data = CreatePickupSchema.parse(req.body);
-    
+
     if (!req.user!.merchantId) {
       throw new AppError(400, 'Merchant account required');
     }
@@ -134,13 +139,13 @@ router.post('/', async (req: AuthRequest, res, next) => {
     try {
       const pickupDate = new Date(data.scheduledDate);
       const dateStr = pickupDate.toISOString().split('T')[0];
-      
+
       const delhiveryResponse = await delhivery.schedulePickup({
         pickup_location: warehouse.name,
         pickup_date: dateStr,
         pickup_time: data.scheduledTime || '10:00',
         expected_package_count: data.orderCount,
-      });
+      }, req.user!.merchantId);
 
       if (delhiveryResponse.success) {
         await prisma.pickup.update({

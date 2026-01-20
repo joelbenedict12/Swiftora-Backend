@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Card,
   CardContent,
@@ -43,10 +43,41 @@ import {
   Truck,
   Phone,
   Mail,
+  Loader2,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { warehousesApi, pickupsApi } from "@/lib/api";
 
-const Pickup = () => {
+type Warehouse = {
+  id: string;
+  name: string;
+  address: string;
+  pincode: string;
+  city: string;
+  state: string;
+  phone: string;
+  email?: string;
+  isDefault: boolean;
+};
+
+type Pickup = {
+  id: string;
+  warehouseId: string;
+  warehouse?: { name: string };
+  scheduledDate: string;
+  scheduledTime?: string;
+  courierName?: string;
+  status: string;
+  orderCount?: number;
+};
+
+const PickupPage = () => {
+  const [pickupAddresses, setPickupAddresses] = useState<Warehouse[]>([]);
+  const [scheduledPickups, setScheduledPickups] = useState<Pickup[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isDeleting, setIsDeleting] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [newPickup, setNewPickup] = useState({
     name: "",
     address: "",
@@ -57,62 +88,33 @@ const Pickup = () => {
     email: "",
   });
 
-  const pickupAddresses = [
-    {
-      id: 1,
-      name: "Main Warehouse",
-      address: "123 Logistics Avenue, Suite 500",
-      pincode: "400001",
-      city: "Mumbai",
-      state: "Maharashtra",
-      phone: "+91 98765 43210",
-      email: "warehouse@company.com",
-      isDefault: true,
-      status: "Active",
-    },
-    {
-      id: 2,
-      name: "Secondary Warehouse",
-      address: "456 Industrial Road",
-      pincode: "110001",
-      city: "Delhi",
-      state: "Delhi",
-      phone: "+91 98765 43211",
-      email: "warehouse2@company.com",
-      isDefault: false,
-      status: "Active",
-    },
-  ];
+  const loadWarehouses = async () => {
+    try {
+      const response = await warehousesApi.list();
+      setPickupAddresses(response.data || []);
+    } catch (error) {
+      console.error("Failed to load warehouses:", error);
+    }
+  };
 
-  const scheduledPickups = [
-    {
-      id: "PU-001",
-      address: "Main Warehouse",
-      date: "2025-01-18",
-      time: "10:00 AM - 2:00 PM",
-      courier: "Delhivery",
-      status: "Scheduled",
-      orders: 45,
-    },
-    {
-      id: "PU-002",
-      address: "Secondary Warehouse",
-      date: "2025-01-19",
-      time: "11:00 AM - 3:00 PM",
-      courier: "BlueDart",
-      status: "Scheduled",
-      orders: 32,
-    },
-    {
-      id: "PU-003",
-      address: "Main Warehouse",
-      date: "2025-01-15",
-      time: "10:00 AM - 2:00 PM",
-      courier: "Delhivery",
-      status: "Completed",
-      orders: 38,
-    },
-  ];
+  const loadPickups = async () => {
+    try {
+      const response = await pickupsApi.list();
+      setScheduledPickups(response.data?.pickups || []);
+    } catch (error) {
+      console.error("Failed to load pickups:", error);
+    }
+  };
+
+  useEffect(() => {
+    const loadData = async () => {
+      setIsLoading(true);
+      await Promise.all([loadWarehouses(), loadPickups()]);
+      setIsLoading(false);
+    };
+    loadData();
+  }, []);
+
 
   const handleAddPickup = () => {
     toast.success("Pickup address added successfully");
@@ -127,16 +129,29 @@ const Pickup = () => {
     });
   };
 
-  const handleSchedulePickup = (addressId: number) => {
+  const handleSchedulePickup = (addressId: string) => {
     toast.success("Pickup scheduled successfully");
   };
 
-  const handleEditAddress = (addressId: number) => {
+  const handleEditAddress = (addressId: string) => {
     toast.info(`Edit address ${addressId} - Feature coming soon`);
   };
 
-  const handleSetDefault = (addressId: number) => {
+  const handleSetDefault = (addressId: string) => {
     toast.success(`Address ${addressId} set as default`);
+  };
+
+  const handleDeleteAddress = async (addressId: string) => {
+    try {
+      setIsDeleting(addressId);
+      await warehousesApi.delete(addressId);
+      toast.success("Pickup location deleted");
+      loadWarehouses();
+    } catch (error) {
+      toast.error("Failed to delete");
+    } finally {
+      setIsDeleting(null);
+    }
   };
 
   const handleReschedulePickup = (pickupId: string) => {
@@ -363,21 +378,28 @@ const Pickup = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
+                {scheduledPickups.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                      No scheduled pickups
+                    </TableCell>
+                  </TableRow>
+                )}
                 {scheduledPickups.map((pickup) => (
                   <TableRow key={pickup.id}>
-                    <TableCell className="font-medium">{pickup.id}</TableCell>
-                    <TableCell>{pickup.address}</TableCell>
+                    <TableCell className="font-medium">{pickup.id.slice(-6)}</TableCell>
+                    <TableCell>{pickup.warehouse?.name || '-'}</TableCell>
                     <TableCell>
                       <div className="text-sm">
-                        <div>{pickup.date}</div>
-                        <div className="text-gray-500">{pickup.time}</div>
+                        <div>{pickup.scheduledDate ? new Date(pickup.scheduledDate).toLocaleDateString() : '-'}</div>
+                        <div className="text-gray-500">{pickup.scheduledTime || '-'}</div>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline">{pickup.courier}</Badge>
+                      <Badge variant="outline">{pickup.courierName || 'Delhivery'}</Badge>
                     </TableCell>
                     <TableCell className="font-semibold">
-                      {pickup.orders}
+                      {pickup.orderCount || '-'}
                     </TableCell>
                     <TableCell>
                       {pickup.status === "Completed" ? (
@@ -434,4 +456,4 @@ const Pickup = () => {
   );
 };
 
-export default Pickup;
+export default PickupPage;

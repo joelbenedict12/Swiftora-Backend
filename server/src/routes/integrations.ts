@@ -17,11 +17,11 @@ const ConnectDelhiverySchema = z.object({
 router.post('/delhivery/connect', async (req: AuthRequest, res, next) => {
   try {
     const data = ConnectDelhiverySchema.parse(req.body);
-    
+
     if (!req.user!.merchantId) {
       throw new AppError(400, 'Merchant account required');
     }
-    
+
     // Test credentials by making a test API call
     try {
       const testClient = axios.create({
@@ -30,7 +30,7 @@ router.post('/delhivery/connect', async (req: AuthRequest, res, next) => {
           'Authorization': `Token ${data.apiKey}`,
         },
       });
-      
+
       // Try to fetch a sample endpoint to verify key
       await testClient.get('/api/v1/packages/json/?waybill=TEST');
     } catch (error: any) {
@@ -39,7 +39,7 @@ router.post('/delhivery/connect', async (req: AuthRequest, res, next) => {
       }
       // If 404 or other error, key might still be valid (TEST waybill doesn't exist)
     }
-    
+
     await prisma.merchant.update({
       where: { id: req.user!.merchantId },
       data: {
@@ -48,10 +48,10 @@ router.post('/delhivery/connect', async (req: AuthRequest, res, next) => {
         delhiveryEnabled: true,
       },
     });
-    
-    res.json({ 
-      success: true, 
-      message: 'Delhivery account connected successfully' 
+
+    res.json({
+      success: true,
+      message: 'Delhivery account connected successfully'
     });
   } catch (error) {
     next(error);
@@ -64,7 +64,7 @@ router.post('/delhivery/disconnect', async (req: AuthRequest, res, next) => {
     if (!req.user!.merchantId) {
       throw new AppError(400, 'Merchant account required');
     }
-    
+
     await prisma.merchant.update({
       where: { id: req.user!.merchantId },
       data: {
@@ -73,10 +73,10 @@ router.post('/delhivery/disconnect', async (req: AuthRequest, res, next) => {
         delhiveryEnabled: false,
       },
     });
-    
-    res.json({ 
-      success: true, 
-      message: 'Delhivery account disconnected' 
+
+    res.json({
+      success: true,
+      message: 'Delhivery account disconnected'
     });
   } catch (error) {
     next(error);
@@ -89,7 +89,7 @@ router.get('/delhivery/status', async (req: AuthRequest, res, next) => {
     if (!req.user!.merchantId) {
       throw new AppError(400, 'Merchant account required');
     }
-    
+
     const merchant = await prisma.merchant.findUnique({
       where: { id: req.user!.merchantId },
       select: {
@@ -98,7 +98,7 @@ router.get('/delhivery/status', async (req: AuthRequest, res, next) => {
         delhiveryClientId: true,
       },
     });
-    
+
     res.json({
       connected: merchant?.delhiveryEnabled || false,
       lastSync: merchant?.delhiveryLastSync,
@@ -109,41 +109,64 @@ router.get('/delhivery/status', async (req: AuthRequest, res, next) => {
   }
 });
 
-// Sync orders from Delhivery (manual trigger)
-router.post('/delhivery/sync', async (req: AuthRequest, res, next) => {
+// Test Delhivery API connection
+router.get('/delhivery/test', async (req: AuthRequest, res, next) => {
   try {
     if (!req.user!.merchantId) {
-      throw new AppError(400, 'Merchant account required');
+      return res.status(400).json({ error: 'Merchant account required' });
     }
-    
+
     const merchant = await prisma.merchant.findUnique({
       where: { id: req.user!.merchantId },
+      select: {
+        delhiveryApiKey: true,
+        delhiveryEnabled: true,
+      },
     });
-    
-    if (!merchant?.delhiveryApiKey || !merchant.delhiveryEnabled) {
-      throw new AppError(400, 'Delhivery account not connected');
+
+    if (!merchant?.delhiveryEnabled || !merchant?.delhiveryApiKey) {
+      return res.json({
+        connected: false,
+        error: 'Delhivery not connected. Please add your API key in Settings > Integrations.'
+      });
     }
-    
-    // Note: This requires Delhivery's "fetch all shipments" API
-    // which may not be available in all accounts
-    // Alternative: Sync via webhook updates
-    
-    const message = 'Sync initiated. Orders will be updated via webhooks.';
-    
-    await prisma.merchant.update({
-      where: { id: merchant.id },
-      data: { delhiveryLastSync: new Date() },
-    });
-    
-    res.json({ 
-      success: true, 
-      message,
-      note: 'Orders are automatically synced via webhooks when status updates occur'
-    });
+
+    // Test the API with a simple request
+    try {
+      const testClient = axios.create({
+        baseURL: 'https://track.delhivery.com',
+        headers: {
+          'Authorization': `Token ${merchant.delhiveryApiKey}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      // Try to check pincode (simple test)
+      const response = await testClient.get('/c/api/pin-codes/json/?filter_codes=560068');
+
+      return res.json({
+        connected: true,
+        apiKeyValid: true,
+        testResponse: response.data,
+        message: 'Delhivery API is working!'
+      });
+    } catch (apiError: any) {
+      return res.json({
+        connected: false,
+        apiKeyValid: false,
+        error: apiError.response?.data || apiError.message,
+        status: apiError.response?.status,
+        message: 'Delhivery API returned an error'
+      });
+    }
   } catch (error) {
     next(error);
   }
 });
+
+// Note: Delhivery does NOT provide order syncing functionality
+// Orders are created locally in Swiftora, then shipments are created in Delhivery
+// Tracking updates come via webhooks
 
 // Get all orders (including synced ones)
 router.get('/orders/all', async (req: AuthRequest, res, next) => {
@@ -151,13 +174,13 @@ router.get('/orders/all', async (req: AuthRequest, res, next) => {
     if (!req.user!.merchantId) {
       throw new AppError(400, 'Merchant account required');
     }
-    
+
     const { page = '1', limit = '50', source } = req.query;
-    
+
     const where: any = {
       merchantId: req.user!.merchantId,
     };
-    
+
     // Filter by source if specified
     if (source === 'swiftora') {
       // Orders created through our system (have userId)
@@ -166,10 +189,10 @@ router.get('/orders/all', async (req: AuthRequest, res, next) => {
       // Orders synced from Delhivery (no userId)
       where.userId = null;
     }
-    
+
     const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
     const take = parseInt(limit as string);
-    
+
     const [orders, total] = await Promise.all([
       prisma.order.findMany({
         where,
@@ -184,7 +207,7 @@ router.get('/orders/all', async (req: AuthRequest, res, next) => {
       }),
       prisma.order.count({ where }),
     ]);
-    
+
     res.json({
       orders,
       pagination: {

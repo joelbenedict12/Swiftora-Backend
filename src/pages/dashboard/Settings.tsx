@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Card,
   CardContent,
@@ -67,9 +67,18 @@ import {
   Filter,
 } from "lucide-react";
 import { toast } from "sonner";
+import { integrationsApi } from "@/lib/api";
 
 const Settings = () => {
   const [showDelhiveryModal, setShowDelhiveryModal] = useState(false);
+  const [delhiveryApiKey, setDelhiveryApiKey] = useState("");
+  const [delhiveryStatus, setDelhiveryStatus] = useState<{
+    connected: boolean;
+    lastSync?: string;
+    clientId?: string;
+  }>({ connected: false });
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [companyInfo, setCompanyInfo] = useState({
     name: "Swiftora Logistics",
     gstin: "27ABCDE1234F1Z5",
@@ -196,74 +205,140 @@ const Settings = () => {
     toast.info("Two-factor authentication setup - Feature coming soon");
   };
 
+  // Fetch Delhivery connection status
+  useEffect(() => {
+    const fetchDelhiveryStatus = async () => {
+      try {
+        setIsLoadingStatus(true);
+        const response = await integrationsApi.getDelhiveryStatus();
+        setDelhiveryStatus(response.data);
+      } catch (error) {
+        console.log('Not connected to Delhivery yet');
+      } finally {
+        setIsLoadingStatus(false);
+      }
+    };
+    fetchDelhiveryStatus();
+  }, []);
+
+  // Connect Delhivery
+  const handleConnectDelhivery = async () => {
+    if (!delhiveryApiKey.trim()) {
+      toast.error("Please enter your Delhivery API key");
+      return;
+    }
+    try {
+      setIsConnecting(true);
+      await integrationsApi.connectDelhivery({ apiKey: delhiveryApiKey });
+      toast.success("Delhivery connected! Next: Create your pickup location to start shipping.", {
+        duration: 6000,
+        action: {
+          label: "Create Now",
+          onClick: () => {
+            // Navigate to pickup locations section
+            document.getElementById('pickup-locations-section')?.scrollIntoView({ behavior: 'smooth' });
+          },
+        },
+      });
+      setDelhiveryStatus({ connected: true });
+      setShowDelhiveryModal(false);
+      setDelhiveryApiKey("");
+    } catch (error: any) {
+      const message = error?.response?.data?.error || "Failed to connect Delhivery";
+      toast.error(message);
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  // Disconnect Delhivery
+  const handleDisconnectDelhivery = async () => {
+    try {
+      await integrationsApi.disconnectDelhivery();
+      setDelhiveryStatus({ connected: false });
+      toast.success("Delhivery disconnected");
+    } catch (error) {
+      toast.error("Failed to disconnect");
+    }
+  };
+
+  // Test Delhivery Connection
+  const handleTestDelhivery = async () => {
+    try {
+      const response = await integrationsApi.testDelhivery();
+      const result = response.data;
+
+      if (result.connected && result.apiKeyValid) {
+        toast.success("Delhivery API is working! ✅");
+        console.log("Delhivery test response:", result);
+      } else {
+        toast.error(`Delhivery Error: ${result.error || result.message}`);
+        console.log("Delhivery test failed:", result);
+      }
+    } catch (error: any) {
+      const message = error?.response?.data?.error || "Failed to test connection";
+      toast.error(message);
+      console.error("Delhivery test error:", error);
+    }
+  };
+
   return (
     <div className="space-y-8">
       {/* Delhivery Connection Modal */}
       <Dialog open={showDelhiveryModal} onOpenChange={setShowDelhiveryModal}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-2xl font-bold">
-              Connect to Delhivery in just a single click
+              Connect Your Delhivery Account
             </DialogTitle>
             <DialogDescription className="text-base mt-2">
-              Connect to Delhivery and sync your orders in real time, get live
-              tracking, and access your full Delhivery dashboard
+              Enter your Delhivery API key to start creating shipments automatically
             </DialogDescription>
           </DialogHeader>
 
           {/* Steps */}
-          <div className="grid grid-cols-3 gap-4 py-8 px-4">
-            {[
-              {
-                num: 1,
-                title: "Click Button Below",
-                desc: "Redirects to your Delhivery account login",
-              },
-              {
-                num: 2,
-                title: "Authorize Connection",
-                desc: "Log in and confirm to integrate with Swiftora",
-              },
-              {
-                num: 3,
-                title: "Auto-Sync Orders",
-                desc: "All your shipments instantly appear in dashboard",
-              },
-            ].map((step) => (
-              <div key={step.num} className="text-center">
-                <div className="w-12 h-12 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-lg mx-auto mb-3">
-                  {step.num}
-                </div>
-                <h3 className="font-semibold text-foreground mb-1">
-                  {step.title}
-                </h3>
-                <p className="text-sm text-foreground/60">{step.desc}</p>
-              </div>
-            ))}
+          <div className="space-y-4 py-4">
+            <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
+              <h4 className="font-semibold text-blue-900 mb-2">How to get your API key:</h4>
+              <ol className="text-sm text-blue-800 space-y-1 list-decimal list-inside">
+                <li>Log in to your Delhivery account at <a href="https://www.delhivery.com" target="_blank" className="underline">delhivery.com</a></li>
+                <li>Go to API Settings or Developer section</li>
+                <li>Copy your API Token/Key</li>
+                <li>Paste it below</li>
+              </ol>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="delhivery-api-key" className="text-foreground font-medium">
+                Delhivery API Key *
+              </Label>
+              <Input
+                id="delhivery-api-key"
+                type="password"
+                value={delhiveryApiKey}
+                onChange={(e) => setDelhiveryApiKey(e.target.value)}
+                placeholder="Enter your Delhivery API token"
+                className="bg-background/50 border-gray-200"
+              />
+            </div>
           </div>
 
           {/* Action Buttons */}
           <div className="flex gap-3 pt-4">
             <Button
               className="flex-1 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-600/90 hover:to-blue-500/90 text-white text-lg py-6 rounded-lg font-semibold shadow-lg"
-              onClick={() => {
-                setShowDelhiveryModal(false);
-                // Redirect to Delhivery login
-                window.open(
-                  "https://track.delhivery.com/accounts/login/",
-                  "_blank"
-                );
-                toast.success(
-                  "Opening Delhivery login. Complete the connection there!"
-                );
-              }}
+              onClick={handleConnectDelhivery}
+              disabled={isConnecting || !delhiveryApiKey.trim()}
             >
-              Integrate Delhivery Now
+              {isConnecting ? "Connecting..." : "Connect Delhivery"}
             </Button>
             <Button
               variant="outline"
               className="border-gray-200 hover:bg-gray-50"
-              onClick={() => setShowDelhiveryModal(false)}
+              onClick={() => {
+                setShowDelhiveryModal(false);
+                setDelhiveryApiKey("");
+              }}
             >
               Cancel
             </Button>
@@ -788,62 +863,81 @@ const Settings = () => {
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Delhivery - Dynamic based on status */}
+                <div className="p-4 border border-gray-200 rounded-lg flex items-center justify-between hover:bg-blue-50 transition-colors bg-white">
+                  <div>
+                    <div className="font-medium text-foreground">Delhivery</div>
+                    <div className="text-sm text-foreground/60">
+                      {delhiveryStatus.connected
+                        ? "Connected - Ready to ship"
+                        : "Not connected"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {delhiveryStatus.connected ? (
+                      <div className="flex items-center gap-2">
+                        <Badge className="bg-green-600/20 text-green-600 border-green-200">
+                          Connected
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-gray-200 hover:bg-blue-50"
+                          onClick={() => window.open("https://one.delhivery.com/home", "_blank")}
+                        >
+                          Dashboard
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-blue-200 text-blue-600 hover:bg-blue-50"
+                          onClick={handleTestDelhivery}
+                        >
+                          Test
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-red-200 text-red-600 hover:bg-red-50"
+                          onClick={handleDisconnectDelhivery}
+                        >
+                          Disconnect
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-600/90 hover:to-blue-500/90 text-white shadow-lg"
+                        onClick={() => setShowDelhiveryModal(true)}
+                      >
+                        Connect
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Other couriers - Future integrations */}
                 {[
-                  {
-                    name: "Delhivery",
-                    status: "Connected",
-                    account: "JS Enterprises1 C2C",
-                    orders: 1250,
-                  },
-                  { name: "FedEx", status: "Not Connected", orders: 0 },
-                  { name: "Blue Dart", status: "Not Connected", orders: 0 },
-                  { name: "Ecom Express", status: "Not Connected", orders: 0 },
+                  { name: "FedEx", status: "Not Connected" },
+                  { name: "Blue Dart", status: "Not Connected" },
+                  { name: "Ecom Express", status: "Not Connected" },
                 ].map((courier) => (
                   <div
                     key={courier.name}
                     className="p-4 border border-gray-200 rounded-lg flex items-center justify-between hover:bg-blue-50 transition-colors bg-white"
                   >
                     <div>
-                      <div className="font-medium text-foreground">
-                        {courier.name}
-                      </div>
-                      <div className="text-sm text-foreground/60">
-                        {courier.status === "Connected"
-                          ? `${courier.account} • ${courier.orders} shipments`
-                          : "Not connected"}
-                      </div>
+                      <div className="font-medium text-foreground">{courier.name}</div>
+                      <div className="text-sm text-foreground/60">Coming soon</div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {courier.status === "Connected" ? (
-                        <div className="flex items-center gap-2">
-                          <Badge className="bg-green-600/20 text-green-600 border-green-200">
-                            Connected
-                          </Badge>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="border-gray-200 hover:bg-blue-50"
-                            onClick={() => {
-                              // Redirect to Delhivery dashboard
-                              window.open(
-                                "https://one.delhivery.com/home",
-                                "_blank"
-                              );
-                            }}
-                          >
-                            Dashboard
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button
-                          size="sm"
-                          className="bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-600/90 hover:to-blue-500/90 text-white shadow-lg"
-                          onClick={() => setShowDelhiveryModal(true)}
-                        >
-                          Connect
-                        </Button>
-                      )}
-                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled
+                      className="border-gray-200"
+                    >
+                      Connect
+                    </Button>
                   </div>
                 ))}
               </div>

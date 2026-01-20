@@ -122,8 +122,8 @@ const Dashboard = () => {
       // Fetch all dashboard data in parallel
       const [overviewRes, ordersRes, pickupsRes, analyticsRes] = await Promise.all([
         dashboardApi.overview(),
-        ordersApi.list({ limit: 10, page: 1 }),
-        pickupsApi.list({ limit: 10 }),
+        ordersApi.list({ status: '', page: 1, limit: 10 }),
+        pickupsApi.list({ status: '' }),
         dashboardApi.analytics(),
       ]);
 

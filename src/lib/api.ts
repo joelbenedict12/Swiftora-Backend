@@ -5,6 +5,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 // Create axios instance
 export const api = axios.create({
   baseURL: API_URL,
+  withCredentials: true, // Enable sending cookies with CORS requests
   headers: {
     'Content-Type': 'application/json',
   },
@@ -119,6 +120,11 @@ export const ordersApi = {
 
   cancel: (id: string) => api.post(`/orders/${id}/cancel`),
 
+  shipToDelhivery: (id: string) => api.post(`/orders/${id}/ship`),
+
+  assignPickupLocation: (id: string, warehouseId: string) =>
+    api.put(`/orders/${id}/pickup-location`, { warehouseId }),
+
   bulkImport: (orders: any[]) => api.post('/orders/bulk/import', { orders }),
 };
 
@@ -138,6 +144,7 @@ export const pickupsApi = {
     status?: string;
     startDate?: string;
     endDate?: string;
+    warehouseId?: string;
   }) => api.get('/pickups', { params }),
 
   get: (id: string) => api.get(`/pickups/${id}`),
@@ -190,6 +197,7 @@ export const warehousesApi = {
   create: (data: any) => api.post('/warehouses', data),
   update: (id: string, data: any) => api.put(`/warehouses/${id}`, data),
   delete: (id: string) => api.delete(`/warehouses/${id}`),
+  setupJsEnterprisesWarehouse: () => api.post('/warehouses/setup-js-enterprises'),
 };
 
 // Integrations API
@@ -204,12 +212,25 @@ export const integrationsApi = {
   getDelhiveryStatus: () =>
     api.get('/integrations/delhivery/status'),
 
-  syncDelhivery: () =>
-    api.post('/integrations/delhivery/sync'),
+  testDelhivery: () =>
+    api.get('/integrations/delhivery/test'),
+
+  // Note: Delhivery doesn't support order syncing
+  // Orders are created locally, shipments created in Delhivery
 
   getAllOrders: (params?: {
     page?: number;
     limit?: number;
     source?: 'swiftora' | 'delhivery' | 'all';
   }) => api.get('/integrations/orders/all', { params }),
+};
+
+// Admin API
+export const adminApi = {
+  getStats: () => api.get('/admin/stats'),
+  getOrdersChart: () => api.get('/admin/orders-chart'),
+  getRevenueChart: () => api.get('/admin/revenue-chart'),
+  getRecentOrders: () => api.get('/admin/recent-orders'),
+  getUsers: () => api.get('/admin/users'),
+  getVendors: () => api.get('/admin/vendors'),
 };

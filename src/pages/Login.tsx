@@ -82,9 +82,18 @@ const Login = () => {
 
       await login(data.email, data.password);
 
+      // Get the user after login to check if admin
+      const { user: loggedInUser } = useAuth.getState();
+
       toast.success("Login successful! Welcome back.");
       setLoginData({ email: "", password: "" });
-      navigate("/dashboard");
+
+      // Redirect admin users to admin dashboard, others to regular dashboard
+      if (loggedInUser?.isAdmin) {
+        navigate("/admin");
+      } else {
+        navigate("/dashboard");
+      }
     } catch (error) {
       if (error instanceof z.ZodError) {
         toast.error(error.errors[0].message);
