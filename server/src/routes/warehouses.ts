@@ -450,4 +450,152 @@ router.post('/cleanup-duplicates', async (req: AuthRequest, res, next) => {
   }
 });
 
+// Fetch pickup locations from Delhivery account
+router.get('/delhivery/fetch', async (req: AuthRequest, res, next) => {
+  try {
+    if (!req.user?.merchantId) {
+      throw new AppError(400, 'Merchant account required');
+    }
+
+    // Check if Delhivery is connected
+    const merchant = await prisma.merchant.findUnique({
+      where: { id: req.user.merchantId },
+      select: { delhiveryEnabled: true, delhiveryApiKey: true },
+    });
+
+    if (!merchant?.delhiveryEnabled || !merchant?.delhiveryApiKey) {
+      throw new AppError(400, 'Delhivery account not connected. Please connect your Delhivery account first.');
+    }
+
+    const delhiveryWarehouses = await delhivery.fetchDelhiveryWarehouses(req.user.merchantId);
+    
+    res.json({
+      success: true,
+      warehouses: delhiveryWarehouses,
+    });
+  } catch (error: any) {
+    console.error('Error fetching Delhivery warehouses:', error.response?.data || error.message);
+    next(error);
+  }
+});
+
+// Sync pickup locations from Delhivery to Swiftora
+router.post('/delhivery/sync', async (req: AuthRequest, res, next) => {
+  try {
+    if (!req.user?.merchantId) {
+      throw new AppError(400, 'Merchant account required');
+    }
+
+    // Check if Delhivery is connected
+    const merchant = await prisma.merchant.findUnique({
+      where: { id: req.user.merchantId },
+      select: { delhiveryEnabled: true, delhiveryApiKey: true },
+    });
+
+    if (!merchant?.delhiveryEnabled || !merchant?.delhiveryApiKey) {
+      throw new AppError(400, 'Delhivery account not connected. Please connect your Delhivery account first.');
+    }
+
+    // Fetch warehouses from Delhivery
+    const delhiveryResponse = await delhivery.fetchDelhiveryWarehouses(req.user.merchantId);
+    
+    // Handle different response formats from Delhivery
+    let delhiveryWarehouses: any[] = [];
+    if (Array.isArray(delhiveryResponse)) {
+      delhiveryWarehouses = delhiveryResponse;
+    } else if (delhiveryResponse?.data) {
+      delhiveryWarehouses = Array.isArray(delhiveryResponse.data) ? delhiveryResponse.data : [];
+    } else if (delhiveryResponse?.warehouses) {
+      delhiveryWarehouses = delhiveryResponse.warehouses;
+    }
+
+    if (delhiveryWarehouses.length === 0) {
+      return res.json({
+        success: true,
+        message: 'No pickup locations found in your Delhivery account',
+        synced: 0,
+        warehouses: [],
+      });
+    }
+
+    const syncedWarehouses = [];
+    let created = 0;
+    let updated = 0;
+
+    for (const dw of delhiveryWarehouses) {
+      // Map Delhivery warehouse fields to our schema
+      const warehouseData = {
+        name: dw.name || dw.warehouse_name || dw.pickup_location || 'Unknown',
+        contactPerson: dw.contact_person || dw.name || null,
+        phone: dw.phone || dw.contact_phone || dw.registered_phone || '',
+        email: dw.email || null,
+        address: dw.address || dw.address_line1 || dw.add || '',
+        city: dw.city || '',
+        state: dw.state || '',
+        pincode: dw.pin || dw.pincode || dw.pin_code || '',
+        isActive: true,
+        merchantId: req.user!.merchantId!,
+      };
+
+      // Check if warehouse with this name already exists
+      const existingWarehouse = await prisma.warehouse.findFirst({
+        where: {
+          merchantId: req.user!.merchantId!,
+          name: warehouseData.name,
+        },
+      });
+
+      if (existingWarehouse) {
+        // Update existing warehouse
+        const updatedWarehouse = await prisma.warehouse.update({
+          where: { id: existingWarehouse.id },
+          data: warehouseData,
+        });
+        syncedWarehouses.push(updatedWarehouse);
+        updated++;
+      } else {
+        // Create new warehouse
+        const newWarehouse = await prisma.warehouse.create({
+          data: warehouseData,
+        });
+        syncedWarehouses.push(newWarehouse);
+        created++;
+      }
+    }
+
+    // If this is the first sync and we have warehouses, set the first one as default
+    if (created > 0) {
+      const hasDefault = await prisma.warehouse.findFirst({
+        where: {
+          merchantId: req.user!.merchantId!,
+          isDefault: true,
+          isActive: true,
+        },
+      });
+
+      if (!hasDefault && syncedWarehouses.length > 0) {
+        await prisma.warehouse.update({
+          where: { id: syncedWarehouses[0].id },
+          data: { isDefault: true },
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Synced ${delhiveryWarehouses.length} pickup locations from Delhivery`,
+      created,
+      updated,
+      synced: delhiveryWarehouses.length,
+      warehouses: syncedWarehouses,
+    });
+  } catch (error: any) {
+    console.error('Error syncing Delhivery warehouses:', error.response?.data || error.message);
+    res.status(400).json({
+      success: false,
+      error: error.response?.data?.message || error.message || 'Failed to sync warehouses from Delhivery',
+    });
+  }
+});
+
 export const warehousesRouter = router;
