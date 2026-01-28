@@ -100,6 +100,8 @@ router.post('/', async (req: AuthRequest, res, next) => {
         pincode: data.pincode,
         isDefault: data.isDefault,
         merchantId: req.user!.merchantId,
+        delhiverySynced: false,
+        delhiveryName: null,
       },
     });
 
@@ -108,7 +110,7 @@ router.post('/', async (req: AuthRequest, res, next) => {
     if (data.syncToDelhivery) {
       try {
         const delhiveryData = {
-          name: data.name,
+          name: data.name, // This is the pickup_location name to use in shipments
           phone: data.phone,
           address: data.address,
           city: data.city,
@@ -123,6 +125,16 @@ router.post('/', async (req: AuthRequest, res, next) => {
         };
 
         await delhivery.createWarehouse(delhiveryData, req.user!.merchantId!);
+
+        // Update warehouse with sync status - CRITICAL: Store exact name
+        await prisma.warehouse.update({
+          where: { id: warehouse.id },
+          data: {
+            delhiverySynced: true,
+            delhiveryName: data.name, // IMPORTANT: This is the pickup_location for shipments
+          },
+        });
+
         delhiverySync = { success: true, message: 'Synced to Delhivery' };
         console.log('Warehouse synced to Delhivery:', data.name);
       } catch (err: any) {
@@ -134,8 +146,11 @@ router.post('/', async (req: AuthRequest, res, next) => {
       }
     }
 
+    // Re-fetch with updated sync status
+    const updatedWarehouse = await prisma.warehouse.findUnique({ where: { id: warehouse.id } });
+
     res.status(201).json({
-      ...warehouse,
+      ...updatedWarehouse,
       delhiverySync
     });
   } catch (error) {
@@ -203,6 +218,45 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
     });
 
     res.json({ message: 'Warehouse deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Link an existing Delhivery warehouse name to a Swiftora warehouse
+router.post('/:id/link-delhivery', async (req: AuthRequest, res, next) => {
+  try {
+    const { delhiveryName } = req.body;
+
+    if (!delhiveryName || typeof delhiveryName !== 'string') {
+      throw new AppError(400, 'delhiveryName is required');
+    }
+
+    const warehouse = await prisma.warehouse.findFirst({
+      where: {
+        id: req.params.id,
+        merchantId: req.user!.merchantId!,
+      },
+    });
+
+    if (!warehouse) {
+      throw new AppError(404, 'Warehouse not found');
+    }
+
+    // Update with the exact Delhivery name
+    const updated = await prisma.warehouse.update({
+      where: { id: warehouse.id },
+      data: {
+        delhiverySynced: true,
+        delhiveryName: delhiveryName.trim(),
+      },
+    });
+
+    res.json({
+      success: true,
+      message: `Warehouse linked to Delhivery pickup location "${delhiveryName}"`,
+      warehouse: updated,
+    });
   } catch (error) {
     next(error);
   }
@@ -468,7 +522,7 @@ router.get('/delhivery/fetch', async (req: AuthRequest, res, next) => {
     }
 
     const delhiveryWarehouses = await delhivery.fetchDelhiveryWarehouses(req.user.merchantId);
-    
+
     res.json({
       success: true,
       warehouses: delhiveryWarehouses,
@@ -498,7 +552,7 @@ router.post('/delhivery/sync', async (req: AuthRequest, res, next) => {
 
     // Fetch warehouses from Delhivery
     const delhiveryResponse = await delhivery.fetchDelhiveryWarehouses(req.user.merchantId);
-    
+
     // Handle different response formats from Delhivery
     let delhiveryWarehouses: any[] = [];
     if (Array.isArray(delhiveryResponse)) {

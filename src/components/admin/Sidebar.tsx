@@ -26,6 +26,9 @@ export default function Sidebar() {
             <NavLink to="/admin/payments">💰 Payments</NavLink>
           </li>
           <li>
+            <NavLink to="/admin/integrations">🔌 Integrations</NavLink>
+          </li>
+          <li>
             <NavLink to="/admin/settings">🛠 Settings</NavLink>
           </li>
           <li>

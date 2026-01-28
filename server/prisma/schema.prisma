@@ -126,6 +126,10 @@ model Warehouse {
   isActive        Boolean  @default(true)
   isDefault       Boolean  @default(false)
   
+  // Delhivery sync status
+  delhiverySynced Boolean  @default(false)
+  delhiveryName   String?  // Exact name registered in Delhivery (case-sensitive)
+  
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   

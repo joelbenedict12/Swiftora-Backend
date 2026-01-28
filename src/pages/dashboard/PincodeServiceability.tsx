@@ -18,15 +18,18 @@ import {
   Truck,
   AlertCircle,
   Download,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { integrationsApi } from "@/lib/api";
 
 const PincodeServiceability = () => {
   const [startPincode, setStartPincode] = useState("");
   const [destinationPincode, setDestinationPincode] = useState("");
   const [results, setResults] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const checkServiceability = () => {
+  const checkServiceability = async () => {
     if (!startPincode || startPincode.length !== 6) {
       toast.error("Please enter a valid 6-digit start pincode");
       return;
@@ -37,20 +40,39 @@ const PincodeServiceability = () => {
       return;
     }
 
-    // Simulate serviceability check
-    const couriers = [
-      { name: "Delhivery", serviceable: true, cod: true, estimatedDays: 3 },
-      { name: "BlueDart", serviceable: true, cod: true, estimatedDays: 2 },
-      { name: "DTDC", serviceable: true, cod: true, estimatedDays: 5 },
-    ];
+    setIsLoading(true);
+    try {
+      const response = await integrationsApi.checkPincodeServiceability(
+        startPincode,
+        destinationPincode
+      );
 
-    setResults({
-      startPincode,
-      destinationPincode,
-      serviceable: true,
-      couriers,
-    });
-    toast.success("Serviceability checked successfully");
+      const data = response.data;
+
+      if (data.success) {
+        setResults({
+          startPincode,
+          destinationPincode,
+          serviceable: data.serviceable,
+          origin: data.origin,
+          destination: data.destination,
+          couriers: data.couriers,
+        });
+
+        if (data.serviceable) {
+          toast.success("Route is serviceable!");
+        } else {
+          toast.warning("Route is not serviceable by Delhivery");
+        }
+      } else {
+        toast.error("Failed to check serviceability");
+      }
+    } catch (error: any) {
+      console.error("Serviceability check error:", error);
+      toast.error(error.response?.data?.message || "Failed to check serviceability");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleBulkCheck = () => {
@@ -110,10 +132,15 @@ const PincodeServiceability = () => {
             </div>
             <Button
               onClick={checkServiceability}
+              disabled={isLoading}
               className="w-full bg-gradient-to-r from-[hsl(210_100%_60%)] to-[hsl(207,97%,45%)] hover:from-[hsl(210_100%_60%)]/90 hover:to-[hsl(207,97%,45%)]/90 text-white shadow-lg"
             >
-              <Search className="w-4 h-4 mr-2" />
-              Check Serviceability
+              {isLoading ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <Search className="w-4 h-4 mr-2" />
+              )}
+              {isLoading ? "Checking..." : "Check Serviceability"}
             </Button>
             <Button
               variant="outline"
@@ -136,8 +163,7 @@ const PincodeServiceability = () => {
                       Serviceability Results
                     </CardTitle>
                     <CardDescription className="mt-1 text-foreground/70">
-                      From: {results.startPincode} → To:{" "}
-                      {results.destinationPincode}
+                      {results.origin?.city || results.startPincode} ({results.startPincode}) → {results.destination?.city || results.destinationPincode} ({results.destinationPincode})
                     </CardDescription>
                   </div>
                   <Badge
@@ -172,7 +198,7 @@ const PincodeServiceability = () => {
                         )}
                       </div>
                       {courier.serviceable && (
-                        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-3">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-3">
                           <div>
                             <div className="text-xs text-foreground/60">
                               COD Available
@@ -181,11 +207,26 @@ const PincodeServiceability = () => {
                               variant="outline"
                               className={
                                 courier.cod
-                                  ? "bg-[blue-600]/20 text-[blue-600] border-gray-200"
-                                  : "bg-foreground/10 text-foreground/60 border-foreground/20"
+                                  ? "bg-green-100 text-green-700 border-green-200"
+                                  : "bg-red-100 text-red-600 border-red-200"
                               }
                             >
                               {courier.cod ? "Yes" : "No"}
+                            </Badge>
+                          </div>
+                          <div>
+                            <div className="text-xs text-foreground/60">
+                              Prepaid Available
+                            </div>
+                            <Badge
+                              variant="outline"
+                              className={
+                                courier.prepaid
+                                  ? "bg-green-100 text-green-700 border-green-200"
+                                  : "bg-red-100 text-red-600 border-red-200"
+                              }
+                            >
+                              {courier.prepaid ? "Yes" : "No"}
                             </Badge>
                           </div>
                           <div>
@@ -198,16 +239,29 @@ const PincodeServiceability = () => {
                           </div>
                           <div>
                             <div className="text-xs text-foreground/60">
-                              Status
+                              Destination
                             </div>
-                            <Badge className="bg-[blue-600]/20 text-[blue-600] border-gray-200">
-                              Serviceable
-                            </Badge>
+                            <div className="font-semibold text-foreground">
+                              {courier.destinationCity || results.destination?.city || '-'}
+                            </div>
                           </div>
                         </div>
                       )}
                     </div>
                   ))}
+                  {results.couriers?.length === 0 && (
+                    <div className="p-6 text-center bg-red-50 rounded-xl border border-red-200">
+                      <XCircle className="w-12 h-12 mx-auto text-red-400 mb-3" />
+                      <h3 className="text-lg font-semibold text-red-700 mb-2">
+                        Route Not Serviceable
+                      </h3>
+                      <p className="text-red-600">
+                        {!results.origin?.found ? `Origin pincode ${results.startPincode} is not serviceable.` :
+                          !results.destination?.found ? `Destination pincode ${results.destinationPincode} is not serviceable.` :
+                            'This route is not currently serviceable by Delhivery.'}
+                      </p>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

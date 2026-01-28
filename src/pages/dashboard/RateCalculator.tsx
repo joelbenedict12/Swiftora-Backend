@@ -27,8 +27,10 @@ import {
   ArrowRight,
   RefreshCw,
   Download,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { integrationsApi } from "@/lib/api";
 
 const RateCalculator = () => {
   const [formData, setFormData] = useState({
@@ -37,20 +39,14 @@ const RateCalculator = () => {
     weight: "",
     paymentMode: "prepaid",
     codAmount: "",
-    courier: "auto",
-    serviceType: "standard",
+    courier: "delhivery",
+    serviceType: "express",
   });
 
   const [calculatedRates, setCalculatedRates] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const couriers = [
-    { name: "Delhivery", baseRate: 50, perKg: 30, codCharge: 2.5 },
-    { name: "BlueDart", baseRate: 60, perKg: 35, codCharge: 2.0 },
-
-    { name: "DTDC", baseRate: 40, perKg: 28, codCharge: 2.0 },
-  ];
-
-  const calculateRates = () => {
+  const calculateRates = async () => {
     if (
       !formData.originPincode ||
       !formData.destinationPincode ||
@@ -74,43 +70,45 @@ const RateCalculator = () => {
       return;
     }
 
-    const rates = couriers.map((courier) => {
-      let baseCharge = courier.baseRate;
-      let weightCharge = 0;
+    setIsLoading(true);
+    try {
+      const response = await integrationsApi.calculateRate({
+        origin: formData.originPincode,
+        destination: formData.destinationPincode,
+        weight,
+        paymentMode: formData.paymentMode as 'prepaid' | 'cod',
+        serviceType: formData.serviceType as 'standard' | 'express' | 'priority',
+        codAmount: formData.codAmount ? parseFloat(formData.codAmount) : undefined,
+      });
 
-      if (weight > 0.5) {
-        const extraWeight = weight - 0.5;
-        weightCharge = Math.ceil(extraWeight) * courier.perKg;
+      const data = response.data;
+
+      if (data.success) {
+        const rate = {
+          courier: data.courier,
+          baseCharge: (data.breakdown.baseCharge || 0).toFixed(2),
+          weightCharge: (data.breakdown.weightCharge || 0).toFixed(2),
+          codCharge: (data.breakdown.codCharge || 0).toFixed(2),
+          fuelSurcharge: (data.breakdown.fuelSurcharge || 0).toFixed(2),
+          subtotal: (data.breakdown.subtotal || 0).toFixed(2),
+          gst: (data.breakdown.gst || 0).toFixed(2),
+          total: (data.breakdown.total || 0).toFixed(2),
+          estimatedDays: data.estimatedDays || 5,
+          zone: data.zone,
+          serviceType: data.serviceType || formData.serviceType,
+        };
+
+        setCalculatedRates([rate]);
+        toast.success("Rate calculated successfully!");
+      } else {
+        toast.error("Failed to calculate rate");
       }
-
-      let codCharge = 0;
-      if (formData.paymentMode === "cod" && formData.codAmount) {
-        codCharge = (parseFloat(formData.codAmount) * courier.codCharge) / 100;
-      }
-
-      const total = baseCharge + weightCharge + codCharge;
-      const gst = total * 0.18;
-      const finalTotal = total + gst;
-
-      return {
-        courier: courier.name,
-        baseCharge: baseCharge.toFixed(2),
-        weightCharge: weightCharge.toFixed(2),
-        codCharge: codCharge.toFixed(2),
-        subtotal: total.toFixed(2),
-        gst: gst.toFixed(2),
-        total: finalTotal.toFixed(2),
-        estimatedDays:
-          courier.name === "BlueDart"
-            ? 2
-            : courier.name === "Delhivery"
-            ? 3
-            : 4,
-      };
-    });
-
-    setCalculatedRates(rates);
-    toast.success("Rates calculated successfully");
+    } catch (error: any) {
+      console.error("Rate calculation error:", error);
+      toast.error(error.response?.data?.message || "Failed to calculate rate");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleReset = () => {
@@ -120,8 +118,8 @@ const RateCalculator = () => {
       weight: "",
       paymentMode: "prepaid",
       codAmount: "",
-      courier: "auto",
-      serviceType: "standard",
+      courier: "delhivery",
+      serviceType: "express",
     });
     setCalculatedRates([]);
   };
@@ -254,11 +252,7 @@ const RateCalculator = () => {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-background border-gray-200">
-                    <SelectItem value="auto">Auto Select (All)</SelectItem>
                     <SelectItem value="delhivery">Delhivery</SelectItem>
-                    <SelectItem value="bluedart">BlueDart</SelectItem>
-                    {/* <SelectItem value="shiprocket">Shiprocket</SelectItem> */}
-                    <SelectItem value="dtdc">DTDC</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -274,23 +268,28 @@ const RateCalculator = () => {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-background border-gray-200">
-                    <SelectItem value="standard">Standard</SelectItem>
-                    <SelectItem value="express">Express</SelectItem>
-                    <SelectItem value="priority">Priority</SelectItem>
+                    <SelectItem value="standard">Surface (5-7 days, Economical)</SelectItem>
+                    <SelectItem value="express">Express (2-4 days, Faster)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="flex gap-2 pt-4">
                 <Button
                   onClick={calculateRates}
+                  disabled={isLoading}
                   className="flex-1 bg-gradient-to-r from-[hsl(210_100%_60%)] to-[hsl(207,97%,45%)] hover:from-[hsl(210_100%_60%)]/90 hover:to-[hsl(207,97%,45%)]/90 text-white shadow-lg"
                 >
-                  <Calculator className="w-4 h-4 mr-2" />
-                  Calculate
+                  {isLoading ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <Calculator className="w-4 h-4 mr-2" />
+                  )}
+                  {isLoading ? "Calculating..." : "Calculate"}
                 </Button>
                 <Button
                   variant="outline"
                   onClick={handleReset}
+                  disabled={isLoading}
                   className="border-gray-200 hover:bg-[blue-600]/10"
                 >
                   <RefreshCw className="w-4 h-4" />
@@ -347,11 +346,17 @@ const RateCalculator = () => {
                                 >
                                   {rate.estimatedDays} days
                                 </Badge>
+                                {rate.zone && (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-blue-200 text-blue-600 bg-blue-50"
+                                  >
+                                    Zone: {rate.zone}
+                                  </Badge>
+                                )}
                               </div>
                               <div className="text-sm text-foreground/60">
-                                {formData.serviceType === "express"
-                                  ? "Express Delivery"
-                                  : "Standard Delivery"}
+                                {rate.serviceType || (formData.serviceType === "express" ? "Express Delivery" : "Surface Delivery")}
                               </div>
                             </div>
                             <div className="text-right">
@@ -372,14 +377,26 @@ const RateCalculator = () => {
                                 ₹{rate.baseCharge}
                               </div>
                             </div>
-                            <div>
-                              <div className="text-xs text-foreground/60">
-                                Weight Charge
+                            {parseFloat(rate.weightCharge) > 0 && (
+                              <div>
+                                <div className="text-xs text-foreground/60">
+                                  Weight Charge
+                                </div>
+                                <div className="font-semibold text-foreground">
+                                  ₹{rate.weightCharge}
+                                </div>
                               </div>
-                              <div className="font-semibold text-foreground">
-                                ₹{rate.weightCharge}
+                            )}
+                            {parseFloat(rate.fuelSurcharge) > 0 && (
+                              <div>
+                                <div className="text-xs text-foreground/60">
+                                  Fuel Surcharge
+                                </div>
+                                <div className="font-semibold text-foreground">
+                                  ₹{rate.fuelSurcharge}
+                                </div>
                               </div>
-                            </div>
+                            )}
                             {parseFloat(rate.codCharge) > 0 && (
                               <div>
                                 <div className="text-xs text-foreground/60">
@@ -392,7 +409,7 @@ const RateCalculator = () => {
                             )}
                             <div>
                               <div className="text-xs text-foreground/60">
-                                GST (18%)
+                                GST
                               </div>
                               <div className="font-semibold text-foreground">
                                 ₹{rate.gst}

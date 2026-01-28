@@ -70,7 +70,7 @@ const DashboardLayout = () => {
   const parsedProfile = storedProfile ? JSON.parse(storedProfile) : null;
   const initialShippingType: "b2c" | "b2b" | "" =
     parsedProfile?.shippingType === "b2b" ||
-    parsedProfile?.shippingType === "b2c"
+      parsedProfile?.shippingType === "b2c"
       ? parsedProfile.shippingType
       : "b2c";
 
@@ -159,11 +159,6 @@ const DashboardLayout = () => {
       icon: Truck,
     },
     {
-      name: "Integrations",
-      href: "/dashboard/settings/integrations",
-      icon: Plug,
-    },
-    {
       name: "Notifications",
       href: "/dashboard/settings/notifications",
       icon: Bell,
@@ -224,15 +219,15 @@ const DashboardLayout = () => {
     b2bEnabled || shippingType === "b2b"
       ? navigation
       : navigation.filter((item) =>
-          [
-            "/dashboard",
-            "/dashboard/orders",
-            "/dashboard/tracking",
-            "/dashboard/pickup",
-            "/dashboard/billing",
-            "/dashboard/remittance",
-          ].includes(item.href)
-        );
+        [
+          "/dashboard",
+          "/dashboard/orders",
+          "/dashboard/tracking",
+          "/dashboard/pickup",
+          "/dashboard/billing",
+          "/dashboard/remittance",
+        ].includes(item.href)
+      );
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -390,7 +385,7 @@ const DashboardLayout = () => {
               <LogOut className="w-4 h-4 mr-2" />
               Logout
             </Button>
-            
+
             {/* Logout confirmation dialog */}
             <AlertDialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
               <AlertDialogContent>
@@ -425,35 +420,33 @@ const DashboardLayout = () => {
             <Menu className="w-5 h-5" />
           </Button>
 
-            <div className="flex items-center gap-2 ml-auto">
-              {b2bEnabled && (
-                <div className="hidden md:flex items-center bg-gray-100 rounded-full p-0.5 mr-2">
-                  <button
-                    type="button"
-                    onClick={() => handleDashboardSwitch("b2c")}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-full flex items-center gap-1 transition-all ${
-                      activeDashboard === "b2c"
-                        ? "bg-white text-blue-700 shadow-sm"
-                        : "text-gray-600 hover:text-blue-700"
+          <div className="flex items-center gap-2 ml-auto">
+            {b2bEnabled && (
+              <div className="hidden md:flex items-center bg-gray-100 rounded-full p-0.5 mr-2">
+                <button
+                  type="button"
+                  onClick={() => handleDashboardSwitch("b2c")}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-full flex items-center gap-1 transition-all ${activeDashboard === "b2c"
+                      ? "bg-white text-blue-700 shadow-sm"
+                      : "text-gray-600 hover:text-blue-700"
                     }`}
-                  >
-                    <Package className="w-3 h-3" />
-                    B2C
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDashboardSwitch("b2b")}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-full flex items-center gap-1 transition-all ${
-                      activeDashboard === "b2b"
-                        ? "bg-slate-900 text-white shadow-sm"
-                        : "text-gray-600 hover:text-slate-900"
+                >
+                  <Package className="w-3 h-3" />
+                  B2C
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDashboardSwitch("b2b")}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-full flex items-center gap-1 transition-all ${activeDashboard === "b2b"
+                      ? "bg-slate-900 text-white shadow-sm"
+                      : "text-gray-600 hover:text-slate-900"
                     }`}
-                  >
-                    <Building2 className="w-3 h-3" />
-                    B2B
-                  </button>
-                </div>
-              )}
+                >
+                  <Building2 className="w-3 h-3" />
+                  B2B
+                </button>
+              </div>
+            )}
             <Button asChild variant="outline" className="mr-2">
               <Link to="/dashboard/all-products">
                 <ShoppingCart className="w-4 h-4 mr-2" />

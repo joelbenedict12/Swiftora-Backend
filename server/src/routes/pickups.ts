@@ -145,7 +145,7 @@ router.post('/', async (req: AuthRequest, res, next) => {
         pickup_date: dateStr,
         pickup_time: data.scheduledTime || '10:00',
         expected_package_count: data.orderCount,
-      }, req.user!.merchantId);
+      });
 
       if (delhiveryResponse.success) {
         await prisma.pickup.update({

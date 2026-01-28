@@ -43,6 +43,7 @@ import AdminOrders from "./pages/admin/Orders";
 import AdminServices from "./pages/admin/Services";
 import AdminPayments from "./pages/admin/Payments";
 import AdminSettings from "./pages/admin/Settings";
+import AdminIntegrations from "./pages/admin/Integrations";
 
 const queryClient = new QueryClient();
 
@@ -110,6 +111,7 @@ const App = () => (
             <Route path="orders" element={<AdminOrders />} />
             <Route path="services" element={<AdminServices />} />
             <Route path="payments" element={<AdminPayments />} />
+            <Route path="integrations" element={<AdminIntegrations />} />
             <Route path="settings" element={<AdminSettings />} />
           </Route>
 

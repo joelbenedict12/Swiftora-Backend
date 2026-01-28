@@ -13,6 +13,7 @@ import { dashboardRouter } from '../src/routes/dashboard.js';
 import { webhooksRouter } from '../src/routes/webhooks.js';
 import { warehousesRouter } from '../src/routes/warehouses.js';
 import { integrationsRouter } from '../src/routes/integrations.js';
+import { adminRouter } from '../src/routes/admin.js';
 
 dotenv.config();
 
@@ -111,6 +112,28 @@ app.get('/api/debug', async (req: any, res: any) => {
   }
 });
 
+// Test Delhivery API key endpoint
+app.get('/api/test-delhivery', async (req: any, res: any) => {
+  const apiKey = process.env.DELHIVERY_API_KEY;
+  if (!apiKey) {
+    return res.json({ connected: false, error: 'DELHIVERY_API_KEY not set' });
+  }
+
+  try {
+    const axios = (await import('axios')).default;
+    const response = await axios.get('https://track.delhivery.com/c/api/pin-codes/json/?filter_codes=560068', {
+      headers: { 'Authorization': `Token ${apiKey}` }
+    });
+    res.json({ connected: true, apiKeyConfigured: true });
+  } catch (error: any) {
+    res.json({
+      connected: error.response?.status !== 401,
+      apiKeyConfigured: true,
+      error: error.response?.status === 401 ? 'Invalid API key' : error.message
+    });
+  }
+});
+
 // Routes
 app.use('/api/auth', authRouter);
 app.use('/api/orders', ordersRouter);
@@ -121,6 +144,7 @@ app.use('/api/rates', ratesRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/warehouses', warehousesRouter);
 app.use('/api/integrations', integrationsRouter);
+app.use('/api/admin', adminRouter);
 app.use('/api/webhooks', webhooksRouter);
 
 // Error handler

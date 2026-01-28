@@ -137,7 +137,7 @@ const PickupPage = () => {
     try {
       const response = await warehousesApi.syncFromDelhivery();
       const data = response.data;
-      
+
       if (data.success) {
         toast.success(data.message || `Synced ${data.synced} pickup locations from Delhivery`);
         if (data.created > 0) {
@@ -160,17 +160,54 @@ const PickupPage = () => {
   };
 
 
-  const handleAddPickup = () => {
-    toast.success("Pickup address added successfully");
-    setNewPickup({
-      name: "",
-      address: "",
-      pincode: "",
-      city: "",
-      state: "",
-      phone: "",
-      email: "",
-    });
+  const handleAddPickup = async () => {
+    // Validate required fields
+    if (!newPickup.name || !newPickup.address || !newPickup.pincode || !newPickup.city || !newPickup.state || !newPickup.phone) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
+    try {
+      const response = await warehousesApi.create({
+        name: newPickup.name,
+        address: newPickup.address,
+        pincode: newPickup.pincode,
+        city: newPickup.city,
+        state: newPickup.state,
+        phone: newPickup.phone,
+        email: newPickup.email || undefined,
+        syncToDelhivery: true, // Auto-sync to Delhivery
+      });
+
+      const data = response.data;
+
+      if (data.delhiverySync?.success) {
+        toast.success("Pickup address added and synced to Delhivery!");
+      } else if (data.delhiverySync?.message) {
+        toast.success("Pickup address added locally");
+        toast.warning(`Delhivery sync: ${data.delhiverySync.message}`);
+      } else {
+        toast.success("Pickup address added successfully");
+      }
+
+      // Reset form and close dialog
+      setNewPickup({
+        name: "",
+        address: "",
+        pincode: "",
+        city: "",
+        state: "",
+        phone: "",
+        email: "",
+      });
+      setDialogOpen(false);
+
+      // Reload warehouses
+      loadWarehouses();
+    } catch (error: any) {
+      console.error("Failed to add pickup address:", error);
+      toast.error(error.response?.data?.message || "Failed to add pickup address");
+    }
   };
 
   const handleSchedulePickup = (addressId: string) => {
@@ -224,8 +261,8 @@ const PickupPage = () => {
         </div>
         <div className="flex gap-3">
           {/* Sync from Delhivery Button */}
-          <Button 
-            variant="outline" 
+          <Button
+            variant="outline"
             onClick={handleSyncFromDelhivery}
             disabled={isSyncingFromDelhivery}
             className={delhiveryConnected ? "border-green-300 hover:bg-green-50" : "border-gray-300"}
@@ -237,113 +274,113 @@ const PickupPage = () => {
             )}
             {isSyncingFromDelhivery ? "Syncing..." : "Sync from Delhivery"}
           </Button>
-          
-          <Dialog>
+
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button className="bg-primary bg-gradient-to-r from-[hsl(210_100%_60%)] to-[hsl(207,97%,45%)] hover:from-[hsl(210_100%_60%)]/90 hover:to-[hsl(207,97%,45%)]/90 text-white shadow-lg ">
                 <Plus className="w-4 h-4 mr-2" />
                 Add Pickup Address
               </Button>
             </DialogTrigger>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Add New Pickup Address</DialogTitle>
-              <DialogDescription>
-                Add a new pickup location for courier pickups
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div>
-                <label className="text-sm font-medium mb-2 block">
-                  Location Name
-                </label>
-                <Input
-                  placeholder="e.g., Main Warehouse"
-                  value={newPickup.name}
-                  onChange={(e) =>
-                    setNewPickup({ ...newPickup, name: e.target.value })
-                  }
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">
-                  Address
-                </label>
-                <Input
-                  placeholder="Street address"
-                  value={newPickup.address}
-                  onChange={(e) =>
-                    setNewPickup({ ...newPickup, address: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>Add New Pickup Address</DialogTitle>
+                <DialogDescription>
+                  Add a new pickup location for courier pickups
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
                 <div>
                   <label className="text-sm font-medium mb-2 block">
-                    Pincode
+                    Location Name
                   </label>
                   <Input
-                    placeholder="400001"
-                    value={newPickup.pincode}
+                    placeholder="e.g., Main Warehouse"
+                    value={newPickup.name}
                     onChange={(e) =>
-                      setNewPickup({ ...newPickup, pincode: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium mb-2 block">City</label>
-                  <Input
-                    placeholder="Mumbai"
-                    value={newPickup.city}
-                    onChange={(e) =>
-                      setNewPickup({ ...newPickup, city: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">State</label>
-                <Input
-                  placeholder="Maharashtra"
-                  value={newPickup.state}
-                  onChange={(e) =>
-                    setNewPickup({ ...newPickup, state: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium mb-2 block">
-                    Phone
-                  </label>
-                  <Input
-                    placeholder="+91 98765 43210"
-                    value={newPickup.phone}
-                    onChange={(e) =>
-                      setNewPickup({ ...newPickup, phone: e.target.value })
+                      setNewPickup({ ...newPickup, name: e.target.value })
                     }
                   />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-2 block">
-                    Email
+                    Address
                   </label>
                   <Input
-                    type="email"
-                    placeholder="warehouse@company.com"
-                    value={newPickup.email}
+                    placeholder="Street address"
+                    value={newPickup.address}
                     onChange={(e) =>
-                      setNewPickup({ ...newPickup, email: e.target.value })
+                      setNewPickup({ ...newPickup, address: e.target.value })
                     }
                   />
                 </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-medium mb-2 block">
+                      Pincode
+                    </label>
+                    <Input
+                      placeholder="400001"
+                      value={newPickup.pincode}
+                      onChange={(e) =>
+                        setNewPickup({ ...newPickup, pincode: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-2 block">City</label>
+                    <Input
+                      placeholder="Mumbai"
+                      value={newPickup.city}
+                      onChange={(e) =>
+                        setNewPickup({ ...newPickup, city: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm font-medium mb-2 block">State</label>
+                  <Input
+                    placeholder="Maharashtra"
+                    value={newPickup.state}
+                    onChange={(e) =>
+                      setNewPickup({ ...newPickup, state: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-medium mb-2 block">
+                      Phone
+                    </label>
+                    <Input
+                      placeholder="+91 98765 43210"
+                      value={newPickup.phone}
+                      onChange={(e) =>
+                        setNewPickup({ ...newPickup, phone: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-2 block">
+                      Email
+                    </label>
+                    <Input
+                      type="email"
+                      placeholder="warehouse@company.com"
+                      value={newPickup.email}
+                      onChange={(e) =>
+                        setNewPickup({ ...newPickup, email: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+                <Button onClick={handleAddPickup} className="w-full">
+                  Add Address
+                </Button>
               </div>
-              <Button onClick={handleAddPickup} className="w-full">
-                Add Address
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 

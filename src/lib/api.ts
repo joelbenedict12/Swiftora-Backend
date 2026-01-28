@@ -198,6 +198,10 @@ export const warehousesApi = {
   update: (id: string, data: any) => api.put(`/warehouses/${id}`, data),
   delete: (id: string) => api.delete(`/warehouses/${id}`),
   setupJsEnterprisesWarehouse: () => api.post('/warehouses/setup-js-enterprises'),
+  syncFromDelhivery: () => api.get('/sync-delhivery-warehouses'),
+  syncToDelhivery: (id: string) => api.post(`/warehouses/${id}/sync-to-delhivery`),
+  linkDelhivery: (id: string, delhiveryName: string) =>
+    api.post(`/warehouses/${id}/link-delhivery`, { delhiveryName }),
 };
 
 // Integrations API
@@ -210,10 +214,24 @@ export const integrationsApi = {
     api.post('/integrations/delhivery/disconnect'),
 
   getDelhiveryStatus: () =>
-    api.get('/integrations/delhivery/status'),
+    api.get('/test-delhivery'), // Uses the working test-delhivery endpoint
 
   testDelhivery: () =>
     api.get('/integrations/delhivery/test'),
+
+  checkPincodeServiceability: (origin: string, destination: string) =>
+    api.get('/integrations/delhivery/pincode-serviceability', {
+      params: { origin, destination }
+    }),
+
+  calculateRate: (params: {
+    origin: string;
+    destination: string;
+    weight: number;
+    paymentMode: 'prepaid' | 'cod';
+    serviceType?: 'standard' | 'express' | 'priority';
+    codAmount?: number;
+  }) => api.get('/integrations/delhivery/calculate-rate', { params }),
 
   // Note: Delhivery doesn't support order syncing
   // Orders are created locally, shipments created in Delhivery

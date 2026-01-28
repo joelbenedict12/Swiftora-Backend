@@ -68,7 +68,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
-import { ordersApi } from "@/lib/api";
+import { ordersApi, warehousesApi } from "@/lib/api";
 
 // Types
 interface Box {
@@ -159,6 +159,29 @@ const B2CFastForm = ({
   onConfirm: () => void;
 }) => {
   const [isBoxDetailsOpen, setIsBoxDetailsOpen] = useState(false);
+  const [warehouses, setWarehouses] = useState<any[]>([]);
+  const [selectedWarehouse, setSelectedWarehouse] = useState<string>("");
+  const [warehousesLoading, setWarehousesLoading] = useState(true);
+
+  // Fetch warehouses on mount
+  useEffect(() => {
+    const fetchWarehouses = async () => {
+      try {
+        const response = await warehousesApi.list();
+        const warehouseList = response.data || [];
+        setWarehouses(warehouseList);
+        if (warehouseList.length > 0) {
+          setSelectedWarehouse(warehouseList[0].id);
+        }
+      } catch (error) {
+        console.error('Failed to load warehouses:', error);
+        toast.error('Failed to load pickup locations');
+      } finally {
+        setWarehousesLoading(false);
+      }
+    };
+    fetchWarehouses();
+  }, []);
 
   // Calculate total weight from all boxes
   useEffect(() => {
@@ -599,7 +622,57 @@ const B2CFastForm = ({
           </div>
 
           {/* Sidebar - Summary & Actions */}
-          <div className="lg:col-span-1">
+          <div className="lg:col-span-1 space-y-4">
+            {/* Pickup Location Card - Real warehouses from API */}
+            <Card className="border border-blue-200 shadow-sm rounded-lg">
+              <CardHeader className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-blue-100 rounded-t-lg py-3">
+                <CardTitle className="text-slate-900 font-medium text-sm flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-blue-600" />
+                  Pickup Location
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-4">
+                <div className="space-y-3">
+                  {warehousesLoading ? (
+                    <div className="text-sm text-gray-500">Loading pickup locations...</div>
+                  ) : warehouses.length === 0 ? (
+                    <div className="text-sm text-amber-600 bg-amber-50 p-3 rounded">
+                      ⚠️ No pickup locations found. Please add a warehouse first.
+                      <Link to="/dashboard/pickup" className="block text-blue-600 mt-1 hover:underline">+ Add Pickup Location</Link>
+                    </div>
+                  ) : (
+                    <>
+                      <Select value={selectedWarehouse} onValueChange={setSelectedWarehouse}>
+                        <SelectTrigger className="border-blue-200 focus:border-blue-500 h-9">
+                          <SelectValue placeholder="Select Facility" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {warehouses.map((wh) => (
+                            <SelectItem key={wh.id} value={wh.id}>
+                              {wh.delhiverySynced ? '✅' : '⚠️'} {wh.name} - {wh.city}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {selectedWarehouse && warehouses.find(w => w.id === selectedWarehouse) && (
+                        <div className="text-xs bg-gray-50 p-2 rounded">
+                          <div className="font-medium text-gray-700 mb-1">Selected Pickup:</div>
+                          <div className="text-gray-600">{warehouses.find(w => w.id === selectedWarehouse)?.address}</div>
+                          <div className="text-gray-600">{warehouses.find(w => w.id === selectedWarehouse)?.city}, {warehouses.find(w => w.id === selectedWarehouse)?.pincode}</div>
+                          {warehouses.find(w => w.id === selectedWarehouse)?.delhiverySynced ? (
+                            <div className="text-green-600 mt-1 text-[10px]">✅ Synced with Delhivery</div>
+                          ) : (
+                            <div className="text-amber-600 mt-1 text-[10px]">⚠️ Not synced - shipment may fail</div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <Link to="/dashboard/pickup" className="text-blue-600 text-xs cursor-pointer hover:underline block">+ Add New Facility</Link>
+                </div>
+              </CardContent>
+            </Card>
+
             <Card className="sticky top-4 border border-blue-200 shadow-sm rounded-lg">
               <CardHeader className="bg-blue-50/50 border-b border-blue-100 rounded-t-lg">
                 <CardTitle className="text-slate-900 font-medium text-sm flex items-center gap-2">

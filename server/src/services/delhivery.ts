@@ -54,7 +54,7 @@ export async function trackShipment(params: {
   phone?: string;
 }) {
   const queryParams = new URLSearchParams();
-  
+
   if (params.waybill) {
     queryParams.append('waybill', params.waybill);
   }
@@ -110,13 +110,20 @@ const CreateShipmentSchema = z.object({
 
 export async function createShipment(data: z.infer<typeof CreateShipmentSchema>) {
   const validated = CreateShipmentSchema.parse(data);
-  
+
   const client = getDefaultClient();
-  const response = await client.post('/api/cmu/create.json', {
-    format: 'json',
-    data: validated,
+
+  // Delhivery expects form-urlencoded data with format=json and data as JSON string
+  const formData = new URLSearchParams();
+  formData.append('format', 'json');
+  formData.append('data', JSON.stringify(validated));
+
+  const response = await client.post('/api/cmu/create.json', formData.toString(), {
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
   });
-  
+
   return response.data;
 }
 
@@ -161,7 +168,7 @@ export async function calculateRate(params: {
     o_pin: params.origin_pin,
     cgm: params.weight.toString(),
   });
-  
+
   if (params.payment_mode === 'COD' && params.cod_amount) {
     queryParams.append('cod', params.cod_amount.toString());
   }
@@ -210,7 +217,7 @@ export async function createWarehouse(data: {
       select: { delhiveryApiKey: true },
     });
     await prisma.$disconnect();
-    
+
     if (merchant?.delhiveryApiKey) {
       client = createDelhiveryClient(merchant.delhiveryApiKey);
     } else {
@@ -219,7 +226,7 @@ export async function createWarehouse(data: {
   } else {
     client = getDefaultClient();
   }
-  
+
   const response = await client.post('/api/backend/clientwarehouse/create/', data);
   return response.data;
 }
@@ -235,7 +242,7 @@ export async function fetchDelhiveryWarehouses(merchantId?: string) {
       select: { delhiveryApiKey: true },
     });
     await prisma.$disconnect();
-    
+
     if (merchant?.delhiveryApiKey) {
       client = createDelhiveryClient(merchant.delhiveryApiKey);
     } else {
@@ -244,7 +251,7 @@ export async function fetchDelhiveryWarehouses(merchantId?: string) {
   } else {
     client = getDefaultClient();
   }
-  
+
   // Delhivery API endpoint to fetch warehouses
   const response = await client.get('/api/backend/clientwarehouse/list/');
   return response.data;
@@ -264,9 +271,9 @@ export async function getDashboardMetrics() {
         limit: 1000,
       }
     });
-    
+
     const shipments = Array.isArray(response.data) ? response.data : response.data?.ShipmentData || [];
-    
+
     // Calculate metrics
     const metrics = {
       totalShipments: shipments.length,
@@ -279,7 +286,7 @@ export async function getDashboardMetrics() {
       onTimePercent: 92, // This would need historical data from Delhivery
       successRate: 97,   // This would need historical data from Delhivery
     };
-    
+
     console.log('Dashboard Metrics:', metrics);
     return metrics;
   } catch (error: any) {
