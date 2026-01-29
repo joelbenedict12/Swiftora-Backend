@@ -68,7 +68,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
-import { ordersApi, warehousesApi } from "@/lib/api";
+import { ordersApi, warehousesApi, serviceabilityApi, integrationsApi } from "@/lib/api";
 
 // Types
 interface Box {
@@ -162,6 +162,41 @@ const B2CFastForm = ({
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>("");
   const [warehousesLoading, setWarehousesLoading] = useState(true);
+  const [pincodeLoading, setPincodeLoading] = useState(false);
+
+  // Pincode autofill - fetch city and state based on pincode
+  const handlePincodeChange = async (pincode: string) => {
+    // Update pincode immediately
+    const updatedFormData = { ...formData, shippingPincode: pincode };
+    setFormData(updatedFormData);
+
+    // Only fetch when pincode is exactly 6 digits
+    if (pincode.length === 6 && /^\d{6}$/.test(pincode)) {
+      setPincodeLoading(true);
+      try {
+        // Use a default origin pincode (Delhi) for lookup
+        // The destination data will have the city/state we need
+        const response = await integrationsApi.checkPincodeServiceability('110001', pincode);
+        const data = response.data;
+        console.log('Pincode API response:', data);
+
+        if (data.destination?.city || data.destination?.state) {
+          setFormData({
+            ...updatedFormData,
+            shippingCity: data.destination.city || '',
+            shippingState: data.destination.state || '',
+          });
+          if (data.serviceable === false) {
+            toast.warning('This pincode may not be serviceable');
+          }
+        }
+      } catch (error) {
+        console.error('Failed to fetch pincode details:', error);
+      } finally {
+        setPincodeLoading(false);
+      }
+    }
+  };
 
   // Fetch warehouses on mount
   useEffect(() => {
@@ -396,14 +431,21 @@ const B2CFastForm = ({
                       </div>
                       <div>
                         <Label className="text-xs font-medium text-slate-700">Pincode *</Label>
-                        <Input
-                          required
-                          value={formData.shippingPincode}
-                          onChange={(e) => setFormData({ ...formData, shippingPincode: e.target.value })}
-                          placeholder="400001"
-                          maxLength={6}
-                          className="mt-1 h-9 text-sm border-blue-200 focus:border-blue-500"
-                        />
+                        <div className="relative">
+                          <Input
+                            required
+                            value={formData.shippingPincode}
+                            onChange={(e) => handlePincodeChange(e.target.value.replace(/\D/g, ''))}
+                            placeholder="400001"
+                            maxLength={6}
+                            className="mt-1 h-9 text-sm border-blue-200 focus:border-blue-500"
+                          />
+                          {pincodeLoading && (
+                            <div className="absolute right-2 top-1/2 -translate-y-1/2 mt-0.5">
+                              <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

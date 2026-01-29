@@ -1,4 +1,5 @@
 import axios from 'axios';
+import qs from 'qs';
 import { z } from 'zod';
 
 /**
@@ -99,6 +100,7 @@ const CreateShipmentSchema = z.object({
     seller_inv: z.string().optional(),
     quantity: z.number().default(1),
     waybill: z.string().optional(),
+    shipment_length: z.number().optional(),
     shipment_width: z.number().optional(),
     shipment_height: z.number().optional(),
     weight: z.number(),
@@ -108,23 +110,42 @@ const CreateShipmentSchema = z.object({
   })),
 });
 
-export async function createShipment(data: z.infer<typeof CreateShipmentSchema>) {
-  const validated = CreateShipmentSchema.parse(data);
+export async function createShipment(shipmentData: any) {
+  // Get API key
+  const apiKey = process.env.DELHIVERY_API_KEY || '';
 
-  const client = getDefaultClient();
+  console.log('=== DELHIVERY CREATE SHIPMENT ===');
+  console.log('API Key present:', !!apiKey);
+  console.log('Shipment data:', JSON.stringify(shipmentData, null, 2));
 
-  // Delhivery expects form-urlencoded data with format=json and data as JSON string
-  const formData = new URLSearchParams();
-  formData.append('format', 'json');
-  formData.append('data', JSON.stringify(validated));
+  // Delhivery expects EXACTLY this format (raw string, NOT JSON object):
+  // format=json&data={...shipmentData as JSON...}
+  const body = `format=json&data=${JSON.stringify(shipmentData)}`;
 
-  const response = await client.post('/api/cmu/create.json', formData.toString(), {
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-  });
+  console.log('Request URL:', DELHIVERY_BASE_URL + '/api/cmu/create.json');
+  console.log('Body:', body);
 
-  return response.data;
+  try {
+    // Use axios config with transformRequest to prevent body modification
+    const response = await axios({
+      method: 'post',
+      url: DELHIVERY_BASE_URL + '/api/cmu/create.json',
+      headers: {
+        'Authorization': `Token ${apiKey}`,
+        'Accept': 'application/json',
+      },
+      data: body,
+      transformRequest: [(data) => data], // CRITICAL: prevents axios from touching the raw string
+    });
+
+    console.log('Delhivery SUCCESS:', JSON.stringify(response.data, null, 2));
+    return response.data;
+  } catch (error: any) {
+    console.error('=== DELHIVERY API ERROR ===');
+    console.error('Status:', error.response?.status);
+    console.error('Response:', JSON.stringify(error.response?.data, null, 2));
+    throw error;
+  }
 }
 
 // Schedule pickup
